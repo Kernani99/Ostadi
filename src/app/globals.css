@@ -1,0 +1,263 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * نظام التصميم — «أستاذي»
+ * كل الألوان معرّفة كرموز HSL هنا فقط؛ المكوّنات تستهلك الرموز ولا تكتب ألواناً مباشرة.
+ */
+@layer base {
+  :root {
+    --background: 150 14% 97%;
+    --foreground: 165 28% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 165 28% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 165 28% 10%;
+    --primary: 164 72% 22%;
+    --primary-foreground: 150 40% 98%;
+    --secondary: 150 14% 93%;
+    --secondary-foreground: 165 28% 14%;
+    --muted: 150 12% 94%;
+    --muted-foreground: 165 9% 40%;
+    --accent: 158 42% 92%;
+    --accent-foreground: 164 72% 18%;
+    --destructive: 2 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 62% 32%;
+    --success-foreground: 0 0% 100%;
+    --warning: 35 92% 44%;
+    --warning-foreground: 30 60% 10%;
+    --info: 212 78% 44%;
+    --info-foreground: 0 0% 100%;
+    --border: 150 12% 87%;
+    --input: 150 12% 82%;
+    --ring: 164 72% 30%;
+    --chart-1: 164 72% 28%;
+    --chart-2: 35 92% 50%;
+    --chart-3: 212 78% 50%;
+    --chart-4: 340 70% 52%;
+    --chart-5: 265 55% 55%;
+    --sidebar: 166 46% 9%;
+    --sidebar-foreground: 150 18% 82%;
+    --sidebar-muted: 150 10% 56%;
+    --sidebar-accent: 164 40% 16%;
+    --sidebar-border: 164 30% 15%;
+    --sidebar-primary: 158 64% 52%;
+    --radius: 0.75rem;
+
+    /* الارتفاعات (الظلال) — تتبدّل في الوضع الداكن */
+    --shadow-color: 165 28% 10%;
+    --shadow-xs: 0 1px 2px hsl(var(--shadow-color) / 0.05);
+    --shadow-card: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 1px 3px hsl(var(--shadow-color) / 0.04);
+    --shadow-raised: 0 2px 4px hsl(var(--shadow-color) / 0.04), 0 8px 20px -6px hsl(var(--shadow-color) / 0.10);
+    --shadow-pop: 0 16px 40px -12px hsl(var(--shadow-color) / 0.22), 0 2px 6px hsl(var(--shadow-color) / 0.06);
+
+    /* الحركة: قصيرة وخفيفة؛ تُلغى كلها مع Reduce Motion */
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    --duration-fast: 120ms;
+    --duration-base: 200ms;
+    --duration-slow: 320ms;
+
+    /* التخطيط */
+    --header-h: 3.5rem;
+    --bottom-nav-h: 4rem;
+    color-scheme: light;
+  }
+
+  @media screen {
+    .dark {
+      --background: 168 24% 6%;
+      --foreground: 150 16% 92%;
+      --card: 168 22% 9%;
+      --card-foreground: 150 16% 92%;
+      --popover: 168 22% 10%;
+      --popover-foreground: 150 16% 92%;
+      --primary: 158 62% 46%;
+      --primary-foreground: 168 40% 7%;
+      --secondary: 168 16% 14%;
+      --secondary-foreground: 150 16% 90%;
+      --muted: 168 16% 13%;
+      --muted-foreground: 150 8% 62%;
+      --accent: 164 34% 16%;
+      --accent-foreground: 158 62% 72%;
+      --destructive: 2 70% 56%;
+      --destructive-foreground: 0 0% 100%;
+      --success: 152 56% 44%;
+      --success-foreground: 168 40% 7%;
+      --warning: 38 92% 56%;
+      --warning-foreground: 30 60% 10%;
+      --info: 212 86% 64%;
+      --info-foreground: 168 40% 7%;
+      --border: 168 16% 17%;
+      --input: 168 16% 22%;
+      --ring: 158 62% 46%;
+      --chart-1: 158 62% 50%;
+      --chart-2: 38 92% 58%;
+      --chart-3: 212 86% 64%;
+      --chart-4: 340 76% 66%;
+      --chart-5: 265 70% 72%;
+      --sidebar: 168 28% 5%;
+      --sidebar-foreground: 150 16% 82%;
+      --sidebar-muted: 150 8% 54%;
+      --sidebar-accent: 164 30% 13%;
+      --sidebar-border: 168 18% 12%;
+      --sidebar-primary: 158 62% 52%;
+      --shadow-color: 0 0% 0%;
+      --shadow-xs: 0 1px 2px hsl(var(--shadow-color) / 0.3);
+      --shadow-card: 0 1px 2px hsl(var(--shadow-color) / 0.3);
+      --shadow-raised: 0 8px 24px -8px hsl(var(--shadow-color) / 0.5);
+      --shadow-pop: 0 18px 44px -12px hsl(var(--shadow-color) / 0.65);
+      color-scheme: dark;
+    }
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "kern", "liga";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-sans tracking-normal;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.22);
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  /* الأرقام في الجداول والإحصاءات بعرض ثابت لسهولة المقارنة */
+  td, th { font-variant-numeric: tabular-nums; }
+
+  input[type="date"], input[type="time"], input[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@layer components {
+  /* شريط تمرير هادئ يتبع الرموز */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* تحميل هيكلي: وميض هادئ يتحرك باتجاه القراءة (من اليمين) */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: hsl(var(--muted));
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(100%);
+    background: linear-gradient(270deg, transparent, hsl(var(--card) / 0.65), transparent);
+    animation: shimmer 1.4s var(--ease-in-out) infinite;
+  }
+  @keyframes shimmer {
+    to { transform: translateX(-100%); }
+  }
+
+  /* ظهور متتابع للعناصر (بطاقات، صفوف) — يكتفي بـ opacity/transform فلا يكلّف الأداء */
+  .stagger > * {
+    animation: fade-up var(--duration-slow) var(--ease-out) backwards; /* backwards: لا يبقى transform بعد انتهاء الحركة */
+  }
+  .stagger > *:nth-child(2) { animation-delay: 40ms; }
+  .stagger > *:nth-child(3) { animation-delay: 80ms; }
+  .stagger > *:nth-child(4) { animation-delay: 120ms; }
+  .stagger > *:nth-child(5) { animation-delay: 160ms; }
+  .stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+
+  /* تغذية راجعة للّمس: ضغطة خفيفة على العناصر القابلة للنقر */
+  .pressable {
+    transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-base), box-shadow var(--duration-base), border-color var(--duration-base);
+  }
+  .pressable:active { transform: scale(0.98); }
+
+  /* بطاقة تفاعلية: ترتفع قليلاً عند المرور (حاسوب فقط) */
+  @media (hover: hover) {
+    .lift:hover {
+      box-shadow: var(--shadow-raised);
+      border-color: hsl(var(--foreground) / 0.12);
+    }
+  }
+
+  /* المسافات الآمنة للهواتف ذات الحواف */
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+
+  /* عمود مثبَّت في الجداول (الاسم واللقب) أثناء التمرير الأفقي */
+  .sticky-col {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: hsl(var(--card));
+  }
+  thead .sticky-col { background: hsl(var(--muted)); z-index: 3; }
+  tr:hover > .sticky-col { background: hsl(var(--muted) / 0.4); background: color-mix(in srgb, hsl(var(--muted)) 40%, hsl(var(--card))); }
+  tr[data-state=selected] > .sticky-col { background: hsl(var(--accent)); }
+
+  /* زخرفة هندسية خفيفة للواجهات التعريفية (تسجيل الدخول) */
+  .pattern-zellij {
+    background-image:
+      linear-gradient(135deg, hsl(0 0% 100% / 0.045) 25%, transparent 25%),
+      linear-gradient(225deg, hsl(0 0% 100% / 0.045) 25%, transparent 25%),
+      linear-gradient(45deg, hsl(0 0% 100% / 0.045) 25%, transparent 25%),
+      linear-gradient(315deg, hsl(0 0% 100% / 0.045) 25%, transparent 25%);
+    background-position: 22px 0, 22px 0, 0 0, 0 0;
+    background-size: 44px 44px;
+  }
+}
+
+/* الطباعة: إخفاء هيكل التطبيق دائماً، وإجبار الألوان الفاتحة */
+@media print {
+  .no-print,
+  [data-app-chrome] {
+    display: none !important;
+  }
+
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  [data-app-main] {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
