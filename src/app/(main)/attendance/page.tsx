@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TableBody, TableCell, TableHead, TableHeader, TableRow, Table } from "@/components/ui/table";
 import { useCollection, useDoc, useFirestore, useUser } from "@/firebase";
 import { useMemoFirebase } from "@/firebase/provider";
-import type { Student, Attendance, Institution, Department, ProfessorProfile } from "@/lib/types";
+import type { Student, Attendance, Institution, Department, ProfessorProfile, TimetableEntry } from "@/lib/types";
+import { todaySessions, dayNameOf, type TimedSession } from "@/lib/timetable";
 import { collection, doc, query, where, setDoc, getDocs, writeBatch, deleteField } from "firebase/firestore";
 import { addMonths, subMonths, format, getWeekOfMonth } from 'date-fns';
 import { TERMS, TERM_NUMBERS, getWeeksOfMonth, schoolStartYear, schoolYearMonthDates, sessionsPerWeek, termMonthDates, termOf, type TermNo } from '@/lib/school-calendar';
@@ -176,6 +177,41 @@ function AttendanceRegistration() {
     const [sessionNo, setSessionNo] = useState<1 | 2>(1);
     const effectiveMonth = format(sessionMonthDate, 'yyyy-MM');
     const effectiveWeek = sessionWeeks.includes(sessionWeek) ? sessionWeek : sessionWeeks[sessionWeeks.length - 1];
+
+    // ── جدول التوقيت: الحصة الحالية تُختار تلقائياً ──
+    const { data: timetable } = useCollection<TimetableEntry>(
+        useMemoFirebase(() => user ? query(collection(firestore, 'timetable_entries'), where('userId', '==', user.uid)) : null, [firestore, user])
+    );
+    const [now, setNow] = useState(() => new Date());
+    useEffect(() => {
+        const id = window.setInterval(() => setNow(new Date()), 60_000);
+        return () => window.clearInterval(id);
+    }, []);
+    const today = useMemo(() => todaySessions(now, timetable, institutions), [now, timetable, institutions]);
+    const todayWeek = getWeekOfMonth(now, { weekStartsOn: 6 });
+
+    const applySession = (s: TimedSession) => {
+        if (!s.level) return;
+        if (s.institutionId) setSelectedInstitution(s.institutionId);
+        setSelectedLevel(s.level);
+        setSessionMonth(format(now, 'yyyy-MM'));
+        setSessionWeek(todayWeek);
+        setSessionNo(s.sessionNo);
+        setView('session');
+    };
+    const isActiveSession = (s: TimedSession) =>
+        view === 'session' && s.level === selectedLevel && (!s.institutionId || s.institutionId === selectedInstitution)
+        && effectiveMonth === format(now, 'yyyy-MM') && effectiveWeek === todayWeek
+        && (sessionsPerWeek(s.level) === 1 || sessionNo === s.sessionNo);
+
+    // مرة واحدة عند فتح الصفحة: اختيار الحصة الجارية/الأقرب من جدول التوقيت
+    const autoApplied = useRef(false);
+    useEffect(() => {
+        if (autoApplied.current || !timetable || !institutions) return;
+        autoApplied.current = true;
+        if (today.suggested) applySession(today.suggested);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [timetable, institutions, today.suggested]);
 
     // Handlers
     const handleInstitutionChange = (id: string) => {
@@ -375,6 +411,38 @@ function AttendanceRegistration() {
                     </Select>
                 </CardContent>
             </Card>
+
+            {/* حصص اليوم من جدول التوقيت */}
+            {timetable && (today.sessions.length > 0 ? (
+                <div className="space-y-2">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Clock className="h-3.5 w-3.5" aria-hidden="true" /> حصص {dayNameOf(now)} حسب جدول التوقيت</p>
+                    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                        {today.sessions.map(s => {
+                            const active = isActiveSession(s);
+                            const instName = institutions && institutions.length > 1 ? institutions.find(i => i.id === s.institutionId)?.name : undefined;
+                            return (
+                                <button key={s.slot} type="button" disabled={!s.level} onClick={() => applySession(s)} aria-pressed={active}
+                                    title={!s.level ? 'حدّد مستوى هذه الخانة في جدول التوقيت' : undefined}
+                                    className={cn("pressable flex shrink-0 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-start text-sm disabled:cursor-not-allowed disabled:opacity-50",
+                                        active ? "border-primary bg-accent text-accent-foreground ring-1 ring-primary" : "bg-card hover:bg-muted",
+                                        s.status === 'past' && !active && "opacity-70")}>
+                                    <span className="flex items-center gap-2">
+                                        <span className="font-semibold tabular" dir="ltr">{s.start} - {s.end}</span>
+                                        {s.status === 'now' && <Badge variant="success">الآن</Badge>}
+                                        {s.status === 'past' && <span className="text-[11px] text-muted-foreground">انتهت</span>}
+                                    </span>
+                                    <span className="font-medium">{s.level ?? s.label}{sessionsPerWeek(s.level) === 2 ? ` · الحصة ${s.sessionNo}` : ''}</span>
+                                    {instName && <span className="text-xs text-muted-foreground">{instName}</span>}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            ) : timetable.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                    املأ <Link href="/professor-documents/pedagogical-book/timetable" className="font-medium text-primary underline-offset-2 hover:underline">جدول التوقيت</Link> لتُختار الحصة الحالية تلقائياً عند فتح المناداة.
+                </p>
+            ) : null)}
 
             {!selectedLevel ? (
                 <Card><EmptyState icon={ListChecks} title="اختر المستوى لبدء المناداة" description="بعد الاختيار تظهر قائمة التلاميذ، وتسجّل حضور كل واحد بنقرة واحدة." /></Card>

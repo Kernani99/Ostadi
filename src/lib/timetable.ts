@@ -74,3 +74,47 @@ export function termRange(term: TermNo, startYear: number) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return { from: `${yearOf(first)}-${pad(first)}-01`, to: `${yearOf(last)}-${pad(last)}-${pad(lastDay)}` };
 }
+
+export type TimedSession = DaySession & {
+  /** «now» جارية، «next» قادمة اليوم، «past» انتهت اليوم (للتسجيل المتأخر). */
+  status: "now" | "next" | "past";
+  /** ترتيب الحصة ضمن حصص نفس المستوى والمؤسسة في الأسبوع (1 أو 2). */
+  sessionNo: 1 | 2;
+  endMin: number;
+};
+
+const toMin = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+/** رقم الحصة في الأسبوع لمستوى ومؤسسة: نرتّب كل خاناتهما حسب اليوم ثم الوقت. */
+export function weeklySessionNo(s: Pick<DaySession, "slot" | "level" | "institutionId">, day: string, entries: TimetableEntry[], institutions: Institution[] | null | undefined): 1 | 2 {
+  const same = entries
+    .filter((e) => e.content?.trim() || e.level)
+    .map((e) => ({ e, ...resolveEntry(e, institutions) }))
+    .filter((x) => x.level === s.level && (!s.institutionId || !x.institutionId || x.institutionId === s.institutionId))
+    .sort((a, b) => (DAYS as readonly string[]).indexOf(a.e.day) - (DAYS as readonly string[]).indexOf(b.e.day) || a.e.timeSlot.localeCompare(b.e.timeSlot));
+  const i = same.findIndex((x) => x.e.day === day && x.e.timeSlot === s.slot);
+  return i >= 1 ? 2 : 1;
+}
+
+/**
+ * حصص اليوم مع حالة كل منها، والحصة المقترحة الآن:
+ * الجارية (نسمح بـ10 دقائق قبل بدايتها)، ثم حصة انتهت قبل أقل من 20 دقيقة (تسجيل بعد الحصة)،
+ * ثم القادمة، وإلا آخر حصة انتهت اليوم.
+ */
+export function todaySessions(now: Date, entries: TimetableEntry[] | null | undefined, institutions: Institution[] | null | undefined) {
+  const day = dayNameOf(now);
+  if (!day || !entries) return { sessions: [] as TimedSession[], suggested: null as TimedSession | null };
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const sessions: TimedSession[] = sessionsForDate(now, entries, institutions).map((s) => {
+    const start = toMin(s.start), end = toMin(s.end) || start + 60;
+    const status = nowMin >= start - 10 && nowMin < end ? "now" : nowMin < start ? "next" : "past";
+    return { ...s, status, sessionNo: weeklySessionNo(s, day, entries, institutions), endMin: end };
+  });
+  const usable = sessions.filter((s) => s.level);
+  const justEnded = [...usable].reverse().find((s) => s.status === "past" && nowMin - s.endMin <= 20);
+  const suggested = usable.find((s) => s.status === "now") ?? justEnded ?? usable.find((s) => s.status === "next") ?? [...usable].reverse().find((s) => s.status === "past") ?? null;
+  return { sessions, suggested };
+}
