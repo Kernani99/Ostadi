@@ -1,170 +1,159 @@
-
 'use client';
 
-import { useAutoPrint } from '@/hooks/use-auto-print';
+import { Fragment, Suspense, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
+import { collection, doc, query, where } from "firebase/firestore";
+import { format } from "date-fns";
+import { ar } from "date-fns/locale";
+import { Loader2 } from "lucide-react";
+
+import { OfficialHeader } from "@/components/official-header";
 import { useCollection, useDoc, useFirestore, useUser } from "@/firebase";
 import { useMemoFirebase } from "@/firebase/provider";
-import { collection, doc, query, where } from "firebase/firestore";
-import type { Student, Department, ProfessorProfile, Attendance, Institution } from "@/lib/types";
-import { useMemo, useEffect, Suspense } from "react";
-import { Loader2 } from "lucide-react";
-import { useSearchParams } from 'next/navigation';
-import { format, getWeeksInMonth } from 'date-fns';
-import { ar } from 'date-fns/locale';
+import { useAutoPrint } from "@/hooks/use-auto-print";
+import { STATUSES, addCounts, buildRows, pct, statusShort } from "@/lib/attendance";
+import { getWeeksOfMonth, sessionsPerWeek } from "@/lib/school-calendar";
+import type { Attendance, Department, Institution, ProfessorProfile, Student } from "@/lib/types";
 
-const attendanceStatusMap: { [key: string]: string } = {
-    present: 'ح',
-    absent: 'غ',
-    justified: 'م',
-    'no-outfit': 'ب.ل',
-};
+/**
+ * قائمة الشهر: لكل تلميذ سطر فيه حالة كل حصة (ح / غ / م / بل) ثم المجاميع ونسبة الغياب.
+ * الخانات غير المسجّلة تبقى فارغة لتُملأ يدوياً.
+ * المعاملات: institutionId + level + month (yyyy-MM)، واختيارياً departmentId لفوج واحد.
+ */
+function MonthList() {
+  const firestore = useFirestore();
+  const { user } = useUser();
+  const params = useSearchParams();
+  const institutionId = params.get("institutionId") ?? "";
+  const level = params.get("level") ?? "";
+  const month = params.get("month") ?? "";
+  const departmentId = params.get("departmentId") ?? "";
+  const valid = !!institutionId && !!level && /^\d{4}-\d{2}$/.test(month);
 
+  const { data: profile, isLoading: l1 } = useDoc<ProfessorProfile>(useMemoFirebase(() => (user ? doc(firestore, "professor_profile", user.uid) : null), [firestore, user]));
+  const { data: institution, isLoading: l2 } = useDoc<Institution>(useMemoFirebase(() => (user && institutionId ? doc(firestore, "institutions", institutionId) : null), [firestore, user, institutionId]));
+  const { data: students, isLoading: l3 } = useCollection<Student>(useMemoFirebase(
+    () => (user && valid ? query(collection(firestore, "students"), where("userId", "==", user.uid), where("institutionId", "==", institutionId), where("level", "==", level)) : null),
+    [firestore, user, valid, institutionId, level]
+  ));
+  const { data: attendances, isLoading: l4 } = useCollection<Attendance>(useMemoFirebase(
+    () => (user && valid ? query(collection(firestore, "attendances"), where("userId", "==", user.uid), where("institutionId", "==", institutionId), where("month", "==", month)) : null),
+    [firestore, user, valid, institutionId, month]
+  ));
+  const { data: departments } = useCollection<Department>(useMemoFirebase(
+    () => (user && valid ? query(collection(firestore, "departments"), where("userId", "==", user.uid), where("institutionId", "==", institutionId)) : null),
+    [firestore, user, valid, institutionId]
+  ));
+  const isLoading = !user || l1 || l2 || l3 || l4;
 
-function PrintContent() {
-    const firestore = useFirestore();
-    const { user } = useUser();
-    const searchParams = useSearchParams();
-    
-    const departmentId = searchParams.get('departmentId');
-    const month = searchParams.get('month'); // "yyyy-MM"
+  const monthDate = useMemo(() => (valid ? new Date(`${month}-01T12:00:00`) : new Date()), [valid, month]);
+  const weeks = useMemo(() => getWeeksOfMonth(monthDate), [monthDate]);
+  const perWeek = sessionsPerWeek(level);
+  const sessions = perWeek === 2 ? [1, 2] : [1];
 
-    const profileDocRef = useMemoFirebase(() => user ? doc(firestore, 'professor_profile', user.uid) : null, [firestore, user]);
-    const { data: profileData, isLoading: loadingProfile } = useDoc<ProfessorProfile>(profileDocRef);
-    
-    const departmentDocRef = useMemoFirebase(() => departmentId && user ? doc(firestore, 'departments', departmentId) : null, [firestore, departmentId, user]);
-    const { data: department, isLoading: loadingDepartment } = useDoc<Department>(departmentDocRef);
+  const rows = useMemo(() => {
+    const list = (students ?? []).filter((s) => !departmentId || s.departmentId === departmentId);
+    return buildRows(list, attendances ?? []);
+  }, [students, attendances, departmentId]);
+  const total = useMemo(() => addCounts(rows.map((r) => r.counts)), [rows]);
+  const deptName = new Map(departments?.map((d) => [d.id, d.name]));
 
-    const institutionDocRef = useMemoFirebase(() => department && user ? doc(firestore, 'institutions', department.institutionId) : null, [firestore, department, user]);
-    const { data: institution, isLoading: loadingInstitution } = useDoc<Institution>(institutionDocRef);
+  useAutoPrint(!isLoading && rows.length > 0);
 
-    const studentsQuery = useMemoFirebase(() => 
-        departmentId && user ? query(collection(firestore, 'students'), where('departmentId', '==', departmentId), where('userId', '==', user.uid)) : null
-    , [firestore, departmentId, user]);
-    const { data: students, isLoading: loadingStudents } = useCollection<Student>(studentsQuery);
+  if (isLoading) return <div className="flex h-screen items-center justify-center gap-2"><Loader2 className="h-6 w-6 animate-spin" /> جارٍ تحضير قائمة الشهر…</div>;
+  if (!valid || rows.length === 0) return <div className="flex h-screen items-center justify-center p-6 text-center">لا يوجد تلاميذ لهذا المستوى في المؤسسة المحددة.</div>;
 
-    const attendanceQuery = useMemoFirebase(() =>
-        departmentId && month && user ? query(collection(firestore, 'attendances'), where('departmentId', '==', departmentId), where('month', '==', month), where('userId', '==', user.uid)) : null
-    , [firestore, departmentId, month, user]);
-    const { data: attendances, isLoading: loadingAttendances } = useCollection<Attendance>(attendanceQuery);
+  const monthLabel = format(monthDate, "MMMM yyyy", { locale: ar });
+  const teacher = `${profile?.lastName ?? ""} ${profile?.firstName ?? ""}`.trim();
+  const cell = "border border-black px-0.5 py-1 text-center";
 
-    const attendanceMap = useMemo(() => {
-        const map = new Map<string, { [week_session: string]: string }>();
-        attendances?.forEach(att => {
-            map.set(att.studentId, att.records);
-        });
-        return map;
-    }, [attendances]);
-    
-    const sortedStudents = useMemo(() => [...(students ?? [])].sort((a,b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'ar')), [students]);
+  return (
+    <div className="bg-white p-3 text-[9pt] text-black" dir="rtl">
+      <title>{`قائمة المناداة — ${level} — ${monthLabel}`}</title>
+      <style>{`
+        @page { size: A4 portrait; margin: 0.8cm; }
+        @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; }
+      `}</style>
 
-    const isLoading = loadingProfile || loadingDepartment || loadingInstitution || loadingStudents || loadingAttendances;
-    
-    useAutoPrint(!isLoading && !!students && students.length > 0);
+      <OfficialHeader
+        title={`قائمة المناداة الشهرية — ${monthLabel}`}
+        subtitle="مادة التربية البدنية والرياضية"
+        wilaya={profile?.wilaya}
+        schoolYear={profile?.schoolYear}
+      >
+        <span>المؤسسة: {institution?.name ?? "........"}</span>
+        <span>المستوى: {level}{departmentId && deptName.get(departmentId) ? ` — ${deptName.get(departmentId)}` : ""}</span>
+        <span>الأستاذ(ة): {teacher || "........"}</span>
+      </OfficialHeader>
 
-    if (isLoading) {
-        return <div className="flex h-screen items-center justify-center"><Loader2 className="animate-spin h-8 w-8" /> <span className="ms-2">جاري التحضير...</span></div>;
-    }
-    
-    if (!departmentId || !month || !department || sortedStudents.length === 0) {
-         return <div className="flex h-screen items-center justify-center"><p>لا توجد بيانات لعرضها. يرجى التأكد من اختيار القسم والشهر الصحيحين.</p></div>;
-    }
-    
-    const printDate = new Date(`${month}-01T12:00:00`);
-    const weeksOfMonth = Array.from({ length: getWeeksInMonth(printDate, { weekStartsOn: 6 }) }, (_, i) => i + 1);
-    const professorName = `${profileData?.firstName || ''} ${profileData?.lastName || ''}`.trim();
-    const hasTwoSessions = ['أولى ابتدائي', 'ثانية ابتدائي', 'ثالثة ابتدائي'].includes(department.level || '');
+      <table className="w-full border-collapse">
+        <thead>
+          <tr className="bg-gray-100">
+            <th className={`${cell} w-6`} rowSpan={2}>الرقم</th>
+            <th className={`${cell} text-start`} rowSpan={2}>اللقب والاسم</th>
+            {weeks.map((w) => <th key={w} className={cell} colSpan={sessions.length}>الأسبوع {w}</th>)}
+            <th className={cell} colSpan={4}>المجموع</th>
+            <th className={`${cell} w-12`} rowSpan={2}>نسبة الغياب</th>
+          </tr>
+          <tr className="bg-gray-100">
+            {weeks.map((w) => sessions.map((n) => <th key={`${w}-${n}`} className={`${cell} w-7 text-[8pt] font-normal`}>{sessions.length > 1 ? `ح${n}` : ""}</th>))}
+            <th className={`${cell} w-6`}>ح</th>
+            <th className={`${cell} w-6`}>غ</th>
+            <th className={`${cell} w-6`}>م</th>
+            <th className={`${cell} w-6`}>بل</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ student, records, counts }, i) => (
+            <tr key={student.id}>
+              <td className={cell}>{i + 1}</td>
+              <td className="whitespace-nowrap border border-black px-1.5 py-1">
+                {student.lastName} {student.firstName}
+                {student.status === "exempt" && <span className="ms-1 text-[8pt]">(معفى)</span>}
+              </td>
+              {weeks.map((w) => (
+                <Fragment key={w}>
+                  {sessions.map((n) => <td key={n} className={`${cell} font-bold`}>{statusShort(records[`${w}_${n}`])}</td>)}
+                </Fragment>
+              ))}
+              <td className={cell}>{counts.present || ""}</td>
+              <td className={`${cell} font-bold`}>{counts.absent || ""}</td>
+              <td className={cell}>{counts.justified || ""}</td>
+              <td className={cell}>{counts.noOutfit || ""}</td>
+              <td className={cell}>{counts.recorded ? pct(counts.absenceRate) : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="bg-gray-100 font-bold">
+            <td className={`${cell} text-start`} colSpan={2 + weeks.length * sessions.length}>المجموع — {rows.length} تلميذ</td>
+            <td className={cell}>{total.present}</td>
+            <td className={cell}>{total.absent}</td>
+            <td className={cell}>{total.justified}</td>
+            <td className={cell}>{total.noOutfit}</td>
+            <td className={cell}>{pct(total.absenceRate)}</td>
+          </tr>
+        </tfoot>
+      </table>
 
-
-    return (
-        <div className="p-4 bg-white text-black font-body text-xs">
-            <style>{`
-                @media print {
-                    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                    @page { size: A4 portrait; margin: 0.5cm; }
-                    .print-header, .print-footer { position: relative; }
-                    .print-table { page-break-inside: auto; }
-                    .print-table thead { display: table-header-group; }
-                    .print-table tbody tr { page-break-inside: avoid; }
-                    .print-table th, .print-table td { font-size: 9pt; }
-                }
-            `}</style>
-
-            <header className="print-header text-center mb-4 space-y-1">
-                <h1 className="text-lg font-bold">مديرية التربية لولاية: {profileData?.wilaya || '...'}</h1>
-                <h2 className="text-base font-semibold">المدرسة الابتدائية: {institution?.name || '...'}</h2>
-                <div className="flex justify-between text-sm">
-                    <span>السنة الدراسية: {profileData?.schoolYear || '...'}</span>
-                    <span>الأستاذ(ة): {professorName || '...'}</span>
-                </div>
-                <h1 className="text-xl font-bold mt-2 underline decoration-double">
-                    كشف الحضور الشهري - {department.name} - {format(printDate, 'MMMM yyyy', { locale: ar })}
-                </h1>
-            </header>
-
-            <main>
-                <table className="w-full border-collapse border border-gray-600 print-table">
-                    <thead>
-                        <tr className="bg-gray-200">
-                            <th className="border border-gray-500 p-1 w-[1%] whitespace-nowrap">الرقم</th>
-                            <th className="border border-gray-500 p-1 text-right w-[1%] whitespace-nowrap">اللقب والإسم</th>
-                            {weeksOfMonth.map(week => (
-                                <th key={week} className="border border-gray-500 p-1" colSpan={hasTwoSessions ? 2 : 1}>الأسبوع {week}</th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {sortedStudents.map((student, index) => (
-                            <tr key={student.id}>
-                                <td className="border border-gray-500 p-1 text-center">{index + 1}</td>
-                                <td className="border border-gray-500 p-1">{student.lastName} {student.firstName}</td>
-                                {weeksOfMonth.map(week => (
-                                    hasTwoSessions ? (
-                                        <>
-                                            <td key={`${week}-1`} className="border border-gray-500 p-1 text-center font-bold">
-                                                {attendanceStatusMap[attendanceMap.get(student.id)?.[`${week}_1`] || ''] || ''}
-                                            </td>
-                                            <td key={`${week}-2`} className="border border-gray-500 p-1 text-center font-bold">
-                                                {attendanceStatusMap[attendanceMap.get(student.id)?.[`${week}_2`] || ''] || ''}
-                                            </td>
-                                        </>
-                                    ) : (
-                                        <td key={week} className="border border-gray-500 p-1 text-center font-bold">
-                                            {attendanceStatusMap[attendanceMap.get(student.id)?.[`${week}_1`] || ''] || ''}
-                                        </td>
-                                    )
-                                ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                    <div className="flex items-center gap-2"><span className="font-bold">ح:</span><span>حاضر</span></div>
-                    <div className="flex items-center gap-2"><span className="font-bold">غ:</span><span>غائب</span></div>
-                    <div className="flex items-center gap-2"><span className="font-bold">م:</span><span>مبرر</span></div>
-                    <div className="flex items-center gap-2"><span className="font-bold">ب.ل:</span><span>بدون لباس</span></div>
-                </div>
-            </main>
-
-            <footer className="print-footer mt-8 pt-4 text-sm">
-                <div className="flex justify-around">
-                    <div className="text-center">
-                        <h4 className="font-bold">إمضاء المفتش</h4>
-                    </div>
-                    <div className="text-center">
-                        <h4 className="font-bold">إمضاء المدير</h4>
-                    </div>
-                </div>
-            </footer>
-        </div>
-    );
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+        {STATUSES.map((s) => <span key={s.value}><b>{s.short}</b>: {s.label}</span>)}
+        <span>نسبة الغياب = (غ + م) ÷ الحصص المسجّلة</span>
+      </div>
+      <div className="mt-10 flex justify-between px-8 text-sm">
+        <span>إمضاء الأستاذ(ة)</span>
+        <span>إمضاء المدير(ة)</span>
+      </div>
+    </div>
+  );
 }
 
-export default function PrintAttendancePage() {
-    return (
-        <Suspense fallback={<div className="flex h-screen items-center justify-center">جاري التحميل...</div>}>
-            <PrintContent />
-        </Suspense>
-    );
+export default function AttendanceMonthPrintPage() {
+  return (
+    <Suspense fallback={<div className="flex h-screen items-center justify-center">جارٍ التحميل…</div>}>
+      <MonthList />
+    </Suspense>
+  );
 }
-
-    

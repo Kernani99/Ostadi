@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { collection, doc, query, where } from "firebase/firestore";
 import { format, parseISO } from "date-fns";
 import { ar } from "date-fns/locale";
-import { CalendarDays, Clock, MapPin, Mic, Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { CalendarDays, Clock, MapPin, Mic, Pencil, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { OfficialHeader } from "@/components/official-header";
@@ -45,7 +45,7 @@ export default function SeminarsSchedulePage() {
   const [toDelete, setToDelete] = useState<Seminar | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const { data: seminars, isLoading } = useCollection<Seminar>(
+  const { data: seminars, isLoading, error: loadError } = useCollection<Seminar>(
     useMemoFirebase(() => (user ? query(collection(firestore, "seminars"), where("userId", "==", user.uid)) : null), [firestore, user])
   );
   const { data: profile } = useDoc<ProfessorProfile>(
@@ -94,8 +94,9 @@ export default function SeminarsSchedulePage() {
       else await addDocumentNonBlocking(collection(firestore, "seminars"), data);
       toast({ title: editing === "new" ? "أُضيفت الندوة" : "حُفظت التعديلات", description: data.topic, variant: "success" });
       setEditing(null);
-    } catch {
-      toast({ title: "تعذّر الحفظ", description: "لم تُحفظ الندوة. أعد المحاولة.", variant: "destructive" });
+    } catch (e) {
+      const denied = /permission/i.test(String((e as Error)?.message ?? e));
+      toast({ title: "تعذّر الحفظ", description: denied ? "قاعدة البيانات رفضت الحفظ: قواعد الحماية الجديدة لم تُنشر بعد." : "لم تُحفظ الندوة. أعد المحاولة.", variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -157,7 +158,18 @@ export default function SeminarsSchedulePage() {
           }
         />
 
-        {isLoading ? (
+        {loadError ? (
+          <Card>
+            <EmptyState
+              icon={ShieldAlert}
+              title="تعذّرت قراءة الندوات"
+              description={/permission/i.test(loadError.message)
+                ? "قاعدة البيانات ترفض الوصول إلى الندوات: قواعد الحماية (Firestore rules) الجديدة لم تُنشر بعد. انشرها ثم أعد تحميل الصفحة."
+                : "تحقّق من الاتصال بالإنترنت ثم أعد تحميل الصفحة."}
+              action={<Button variant="outline" onClick={() => window.location.reload()}>إعادة التحميل</Button>}
+            />
+          </Card>
+        ) : isLoading ? (
           <Card className="space-y-3 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)}</Card>
         ) : all.length === 0 ? (
           <Card>

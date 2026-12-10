@@ -1,5 +1,6 @@
 'use client';
 
+import { PrintNoneRow } from "@/components/print-none-row";
 import { useMemo, type ReactNode } from "react";
 import { collection, doc, query, where } from "firebase/firestore";
 import { Loader2 } from "lucide-react";
@@ -73,7 +74,7 @@ export default function PedagogicalBookPrintPage() {
     { title: "البطاقة الفنية للمؤسسة", ok: (institutions?.length ?? 0) > 0 },
     { title: "جدول التوقيت", ok: hasTimetable },
     { title: "العتاد الرياضي", ok: sortedEquipment.length > 0 },
-    { title: "قائمة المعفيين من الممارسة", ok: exempted.length > 0 },
+    { title: "قائمة المعفيين من الممارسة", ok: true },
     { title: "جدول الندوات", ok: sortedSeminars.length > 0 },
   ];
   const header = (title: string, subtitle?: string) => <OfficialHeader title={title} subtitle={subtitle} wilaya={profile?.wilaya} schoolYear={profile?.schoolYear} />;
@@ -228,12 +229,12 @@ export default function PedagogicalBookPrintPage() {
         </Sheet>
       )}
 
-      {exempted.length > 0 && (
-        <Sheet>
+      <Sheet>
           {header("قائمة التلاميذ المعفيين من الممارسة")}
           <table className={tableCls}>
             <thead><tr><th className="w-8">الرقم</th><th>اللقب والاسم</th><th>المؤسسة</th><th>المستوى</th><th>الفوج</th><th>النوع</th><th>السبب</th><th>المدة</th><th>شهادة</th></tr></thead>
             <tbody>
+              {exempted.length === 0 && <PrintNoneRow colSpan={9} text="لا يوجد معفي" />}
               {exempted.map((s, i) => (
                 <tr key={s.id}>
                   <td className="text-center">{i + 1}</td>
@@ -250,7 +251,6 @@ export default function PedagogicalBookPrintPage() {
             </tbody>
           </table>
         </Sheet>
-      )}
 
       {sortedSeminars.length > 0 && (
         <Sheet>

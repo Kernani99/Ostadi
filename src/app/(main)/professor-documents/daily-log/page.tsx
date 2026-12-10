@@ -19,10 +19,11 @@ import { addDocumentNonBlocking, deleteDocumentNonBlocking } from "@/firebase/no
 import { useMemoFirebase } from "@/firebase/provider";
 import type { Institution, DailyLog, ProfessorProfile, TimetableEntry } from "@/lib/types";
 import { sessionsForDate, dayNameOf, type DaySession } from "@/lib/timetable";
-import { TERMS, TERM_NUMBERS, termOf, type TermNo } from "@/lib/school-calendar";
+import { TERMS, TERM_NUMBERS, termOf, schoolStartYear, schoolYearMonthDates, type TermNo } from "@/lib/school-calendar";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LEVELS } from "@/lib/levels";
 import Link from "next/link";
-import { Loader2, Save, CalendarIcon, History, Printer, Trash2, Check, Clock, Copy } from "lucide-react";
+import { Loader2, Save, CalendarIcon, History, Printer, Trash2, Check, Clock, Copy, FileText } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
@@ -285,6 +286,10 @@ export default function DailyLogPage() {
     printWindow?.focus();
   };
 
+  // كراس فارغ للملء باليد: اليوم والتوقيت والمستوى من جدول التوقيت
+  const blankMonths = useMemo(() => schoolYearMonthDates(schoolStartYear()), []);
+  const printBlank = (q: string) => window.open(`/professor-documents/daily-log/print-blank?${q}`, '_blank')?.focus();
+
 
   const isLoading = isUserLoading || loadingInstitutions;
 
@@ -531,6 +536,24 @@ export default function DailyLogPage() {
                         طباعة الفصل
                     </Button>
                 </div>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="outline"><FileText /> كراس فارغ للملء</Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="max-h-80 min-w-52 overflow-y-auto">
+                        <DropdownMenuLabel>اليوم والتوقيت والمستوى من جدول التوقيت</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {blankMonths.map(d => (
+                            <DropdownMenuItem key={d.toISOString()} onSelect={() => printBlank(`month=${format(d, 'yyyy-MM')}`)}>
+                                شهر {format(d, 'MMMM yyyy', { locale: ar })}
+                            </DropdownMenuItem>
+                        ))}
+                        <DropdownMenuSeparator />
+                        {TERM_NUMBERS.map(t => (
+                            <DropdownMenuItem key={t} onSelect={() => printBlank(`term=${t}`)}>{TERMS[t].label} كاملاً</DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
           </div>
         </CardHeader>

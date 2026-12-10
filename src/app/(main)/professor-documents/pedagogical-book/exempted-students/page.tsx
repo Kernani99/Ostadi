@@ -6,6 +6,7 @@ import { HeartPulse, Pencil, Plus, Printer, Search, UserCheck } from "lucide-rea
 
 import { PageHeader } from "@/components/layout/page-header";
 import { OfficialHeader } from "@/components/official-header";
+import { PrintNoneRow } from "@/components/print-none-row";
 import { EmptyState, NoResultsState, ResultCount, TableSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -179,7 +180,7 @@ export default function ExemptedStudentsPage() {
           description="التلاميذ المعفون كلياً أو جزئياً من حصة التربية البدنية، مع سبب الإعفاء ومدته."
           actions={
             <>
-              <Button variant="outline" onClick={() => window.print()} disabled={exempted.length === 0}><Printer /> طباعة</Button>
+              <Button variant="outline" onClick={() => window.print()} disabled={!institutionId || loading}><Printer /> طباعة</Button>
               <Button onClick={openAdd} disabled={!institutionId}><Plus /> إضافة معفى</Button>
             </>
           }
@@ -301,6 +302,7 @@ export default function ExemptedStudentsPage() {
             </tr>
           </thead>
           <tbody>
+            {exempted.length === 0 && <PrintNoneRow colSpan={8} text="لا يوجد معفي" />}
             {exempted.map((s, i) => (
               <tr key={s.id} className="break-inside-avoid">
                 <td className="text-center">{i + 1}</td>

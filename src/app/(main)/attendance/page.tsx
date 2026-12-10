@@ -1,6 +1,8 @@
 
 'use client';
 
+import { STATUSES, statusText, buildRows, addCounts, pct, type Counts } from "@/lib/attendance";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,12 +35,6 @@ import Link from "next/link";
 const LEVELS = ["أولى ابتدائي", "ثانية ابتدائي", "ثالثة ابتدائي", "رابعة ابتدائي", "خامسة ابتدائي"];
 
 /** حالات المناداة: رمز قصير + لون من رموز التصميم (لا ألوان مكتوبة مباشرة). */
-const STATUSES = [
-    { value: "present", short: "ح", label: "حاضر", on: "bg-success text-success-foreground border-success", text: "text-success" },
-    { value: "absent", short: "غ", label: "غائب", on: "bg-destructive text-destructive-foreground border-destructive", text: "text-destructive" },
-    { value: "justified", short: "م", label: "مبرر", on: "bg-warning text-warning-foreground border-warning", text: "text-warning" },
-] as const;
-const statusText = (v?: string) => STATUSES.find(s => s.value === v)?.text ?? "";
 
 const AttendancePie = dynamic(() => import("@/components/charts/attendance-pie"), { ssr: false, loading: () => <Skeleton className="mx-auto h-[200px] w-[200px] rounded-full" /> });
 
@@ -271,6 +267,12 @@ function AttendanceRegistration() {
     const hasTwoSessions = sessionsPerWeek(selectedLevel) === 2;
 
 
+    const printMonthList = (monthStr: string) => {
+        if (!selectedInstitution || !selectedLevel) return;
+        const params = new URLSearchParams({ institutionId: selectedInstitution, level: selectedLevel, month: monthStr });
+        window.open(`/attendance/print?${params.toString()}`, '_blank')?.focus();
+    };
+
     const handlePrint = () => {
         if (!selectedInstitution || !selectedLevel) {
             toast({
@@ -338,10 +340,12 @@ function AttendanceRegistration() {
     
     const sessionKey = `${effectiveWeek}_${hasTwoSessions ? sessionNo : 1}`;
     const counts = useMemo(() => {
-        const c = { present: 0, absent: 0, justified: 0, none: 0 };
+        const c = { present: 0, absent: 0, justified: 0, noOutfit: 0, none: 0 };
         (students ?? []).forEach(st => {
             const v = attendanceMap.get(`${st.id}_${effectiveMonth}`)?.[sessionKey];
-            if (v === 'present' || v === 'absent' || v === 'justified') c[v]++; else c.none++;
+            if (v === 'present' || v === 'absent' || v === 'justified') c[v]++;
+            else if (v === 'no-outfit') c.noOutfit++;
+            else c.none++;
         });
         return c;
     }, [students, attendanceMap, effectiveMonth, sessionKey]);
@@ -392,7 +396,17 @@ function AttendanceRegistration() {
                         </div>
                         <div className="ms-auto flex gap-1">
                             <IconButton label="تصدير إلى Excel" variant="outline" size="icon" onClick={handleExport}><FileDown /></IconButton>
-                            <IconButton label={`طباعة سجل ${TERMS[term].label}`} variant="outline" size="icon" onClick={handlePrint}><Printer /></IconButton>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" size="icon" aria-label="طباعة"><Printer /></Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="min-w-56">
+                                    <DropdownMenuLabel>طباعة — {selectedLevel}</DropdownMenuLabel>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => printMonthList(effectiveMonth)}>قائمة شهر {format(sessionMonthDate, 'MMMM yyyy', { locale: ar })}</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={handlePrint}>سجل {TERMS[term].label} (فارغ للملء)</DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
                     </div>
 
@@ -430,6 +444,7 @@ function AttendanceRegistration() {
                                         <span className="text-success">{counts.present} حاضر</span>
                                         <span className="text-destructive">{counts.absent} غائب</span>
                                         <span className="text-warning">{counts.justified} مبرر</span>
+                                        <span className="text-info">{counts.noOutfit} بدون لباس</span>
                                         <span className="text-muted-foreground">{counts.none} دون تسجيل</span>
                                     </p>
                                     <Button size="sm" className="ms-auto" loading={markingRest} disabled={counts.none === 0 || loadingGrid}
@@ -459,7 +474,7 @@ function AttendanceRegistration() {
                                                         return (
                                                             <button key={st.value} type="button" role="radio" aria-checked={on} aria-label={st.label} title={st.label}
                                                                 onClick={() => handleAttendanceChange(student, effectiveMonth, effectiveWeek, hasTwoSessions ? sessionNo : 1, on ? 'none' : st.value)}
-                                                                className={cn("pressable flex h-10 w-10 items-center justify-center rounded-lg border text-sm font-bold sm:h-9 sm:w-9",
+                                                                className={cn("pressable flex h-10 w-10 items-center justify-center rounded-lg border text-sm font-bold sm:h-9 sm:w-9 max-[380px]:h-9 max-[380px]:w-9",
                                                                     on ? cn(st.on, "animate-pop-check") : "bg-card text-muted-foreground hover:bg-muted")}>
                                                                 {st.short}
                                                             </button>
@@ -546,9 +561,7 @@ function AttendanceRegistration() {
 type LevelReport = {
     level: string;
     totalStudents: number;
-    totalAbsences: number;
-    attendancePercentage: number;
-    absencePercentage: number;
+    total: Counts;
     topAbsences: { studentName: string; absenceCount: number }[];
 };
 
@@ -592,52 +605,19 @@ function AttendanceReports() {
         const attendanceSnapshot = await getDocs(attendanceQuery);
         const allAttendancesInMonth = attendanceSnapshot.docs.map(doc => doc.data() as Attendance);
 
-        const levels = ['أولى ابتدائي', 'ثانية ابتدائي', 'ثالثة ابتدائي', 'رابعة ابتدائي', 'خامسة ابتدائي'];
-        const reports: LevelReport[] = [];
-
-        for (const level of levels) {
-            const studentsInLevel = allStudentsInInst.filter(s => s.level === level);
-            if (studentsInLevel.length === 0) continue;
-
-            const studentIdsInLevel = new Set(studentsInLevel.map(s => s.id));
-            const attendancesInLevel = allAttendancesInMonth.filter(a => studentIdsInLevel.has(a.studentId));
-            
-            let totalAbsences = 0;
-            const absencesByStudent = new Map<string, number>();
-
-            attendancesInLevel.forEach(att => {
-                Object.values(att.records).forEach(status => {
-                    if (status === 'absent') {
-                        totalAbsences++;
-                        absencesByStudent.set(att.studentId, (absencesByStudent.get(att.studentId) || 0) + 1);
-                    }
-                });
-            });
-
-            const perWeek = sessionsPerWeek(level);
-            const totalPossibleAttendances = studentsInLevel.length * getWeeksOfMonth(currentDate).length * perWeek;
-            const attendanceCount = totalPossibleAttendances - totalAbsences;
-
-            const attendancePercentage = totalPossibleAttendances > 0 ? (attendanceCount / totalPossibleAttendances) * 100 : 100;
-            const absencePercentage = totalPossibleAttendances > 0 ? (totalAbsences / totalPossibleAttendances) * 100 : 0;
-            
-            const topAbsences = Array.from(absencesByStudent.entries()).map(([studentId, absenceCount]) => {
-                const student = studentsInLevel.find(s => s.id === studentId);
-                return {
-                    studentName: `${student?.lastName || ''} ${student?.firstName || ''}`,
-                    absenceCount
-                };
-            }).sort((a,b) => b.absenceCount - a.absenceCount).slice(0, 5); // Top 5
-
-            reports.push({
+        // نفس حساب التقرير المطبوع: النسب على الحصص المسجّلة فعلاً
+        const reports: LevelReport[] = LEVELS.map(level => {
+            const rows = buildRows(allStudentsInInst.filter(s => s.level === level), allAttendancesInMonth);
+            return {
                 level,
-                totalStudents: studentsInLevel.length,
-                totalAbsences,
-                attendancePercentage,
-                absencePercentage,
-                topAbsences
-            });
-        }
+                totalStudents: rows.length,
+                total: addCounts(rows.map(r => r.counts)),
+                topAbsences: rows.filter(r => r.counts.absences > 0)
+                    .sort((x, y) => y.counts.absences - x.counts.absences)
+                    .slice(0, 5)
+                    .map(r => ({ studentName: `${r.student.lastName} ${r.student.firstName}`, absenceCount: r.counts.absences })),
+            };
+        }).filter(r => r.totalStudents > 0);
 
         setReportData(reports);
         } catch (error) {
@@ -649,36 +629,12 @@ function AttendanceReports() {
     };
     
     const handlePrintReport = () => {
-        if (!reportData || !selectedInstitution) {
-            toast({
-                title: "لا توجد بيانات للطباعة",
-                description: "الرجاء إنشاء التقرير أولاً.",
-                variant: "destructive"
-            });
+        if (!selectedInstitution) {
+            toast({ title: "اختر المؤسسة أولاً", variant: "destructive" });
             return;
         }
-
-        try {
-            const institutionName = institutions?.find(i => i.id === selectedInstitution)?.name || '';
-            const printData = {
-                ownerUid: user?.uid, // صفحة الطباعة ترفض تقريراً لا يخص الحساب الحالي
-                reportData,
-                institutionName,
-                month: format(currentDate, 'MMMM yyyy', { locale: ar }),
-                professorName: `${profileData?.firstName || ''} ${profileData?.lastName || ''}`.trim(),
-                schoolYear: profileData?.schoolYear || '',
-            };
-            sessionStorage.setItem('attendanceReportPrintData', JSON.stringify(printData));
-            const printWindow = window.open('/attendance/print-report', '_blank');
-            printWindow?.focus();
-        } catch (e) {
-            console.error("Failed to store print data:", e);
-            toast({
-                title: "خطأ في الطباعة",
-                description: "لم نتمكن من تحضير البيانات للطباعة.",
-                variant: "destructive"
-            });
-        }
+        const params = new URLSearchParams({ institutionId: selectedInstitution, month: format(currentDate, 'yyyy-MM') });
+        window.open(`/attendance/print-report?${params.toString()}`, '_blank')?.focus();
     };
 
     return (
@@ -729,12 +685,14 @@ function AttendanceReports() {
                         </CardHeader>
                         <CardContent className="grid md:grid-cols-3 gap-6">
                             <div className="md:col-span-1 space-y-4">
-                                <StatCard title="إجمالي التلاميذ" value={report.totalStudents} icon={Users} description="في هذا المستوى"/>
-                                <StatCard title="إجمالي الغيابات" value={report.totalAbsences} icon={CalendarX} description="خلال هذا الشهر"/>
+                                <StatCard title="إجمالي التلاميذ" value={report.totalStudents} icon={Users} description={`${report.total.recorded} حصة مسجّلة`}/>
+                                <StatCard title="عدد الغيابات" value={report.total.absences} icon={CalendarX} description={`نسبة الغياب ${pct(report.total.absenceRate)} · مبرر ${report.total.justified} · بدون لباس ${report.total.noOutfit}`}/>
                             </div>
                              <div className="md:col-span-1">
                                 <h3 className="mb-2 text-center text-sm font-semibold text-muted-foreground">نسبة الحضور والغياب</h3>
-                                <AttendancePie present={report.attendancePercentage} absent={report.absencePercentage} />
+                                {report.total.recorded > 0
+                                    ? <AttendancePie present={report.total.attendanceRate ?? 0} absent={report.total.absenceRate ?? 0} />
+                                    : <p className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">لا حصص مسجّلة هذا الشهر.</p>}
                             </div>
                             <div className="md:col-span-1">
                                  <h3 className="mb-2 text-center text-sm font-semibold text-muted-foreground">التلاميذ الأكثر غياباً</h3>
